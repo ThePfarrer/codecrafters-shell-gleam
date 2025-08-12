@@ -13,7 +13,7 @@ fn loop() {
     Ok(input) -> {
       let cmd = string.trim(input)
       case cmd {
-        "exit" -> Nil
+        "exit 0" -> Nil
         // Exit the shell
         _ -> {
           io.println(cmd <> ": command not found")

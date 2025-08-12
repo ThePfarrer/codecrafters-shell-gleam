@@ -3,11 +3,27 @@ import gleam/io
 import gleam/string
 
 pub fn main() {
+  loop()
+}
+
+fn loop() {
   io.print("$ ")
 
-  // Wait for user input
   case erlang.get_line("") {
-    Ok(cmd) -> io.println(string.trim(cmd) <> ": command not found")
-    _ -> io.println("command not found")
+    Ok(input) -> {
+      let cmd = string.trim(input)
+      case cmd {
+        "exit" -> Nil
+        // Exit the shell
+        _ -> {
+          io.println(cmd <> ": command not found")
+          loop()
+        }
+      }
+    }
+    Error(_) -> {
+      io.println("Error reading input")
+      loop()
+    }
   }
 }

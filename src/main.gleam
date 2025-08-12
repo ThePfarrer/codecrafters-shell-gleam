@@ -11,12 +11,21 @@ fn loop() {
 
   case erlang.get_line("") {
     Ok(input) -> {
-      let cmd = string.trim(input)
+      let cmd =
+        input
+        |> string.trim()
+        |> string.split(on: " ")
+
       case cmd {
-        "exit 0" -> Nil
+        [] -> loop()
+        ["exit", ..] -> Nil
         // Exit the shell
-        _ -> {
-          io.println(cmd <> ": command not found")
+        ["echo", ..rest] -> {
+          io.println(string.join(rest, with: " "))
+          loop()
+        }
+        [other, ..] -> {
+          io.println(other <> ": command not found")
           loop()
         }
       }

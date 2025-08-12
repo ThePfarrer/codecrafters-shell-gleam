@@ -3,10 +3,10 @@ import gleam/io
 import gleam/string
 
 pub fn main() {
-  loop()
+  shell_loop()
 }
 
-fn loop() {
+fn shell_loop() {
   io.print("$ ")
 
   case erlang.get_line("") {
@@ -17,22 +17,32 @@ fn loop() {
         |> string.split(on: " ")
 
       case cmd {
-        [] -> loop()
-        ["exit", ..] -> Nil
+        [] -> shell_loop()
+        ["type", builtin] -> type_builtin(builtin)
         // Exit the shell
+        ["exit", ..] -> Nil
+        // Print to the shell
         ["echo", ..rest] -> {
           io.println(string.join(rest, with: " "))
-          loop()
+          shell_loop()
         }
         [other, ..] -> {
           io.println(other <> ": command not found")
-          loop()
+          shell_loop()
         }
       }
     }
     Error(_) -> {
       io.println("Error reading input")
-      loop()
+      shell_loop()
     }
   }
+}
+
+fn type_builtin(s: String) {
+  case s {
+    "exit" | "echo" | "type" -> io.println(s <> " is a shell builtin")
+    _ -> io.println(s <> ": not found")
+  }
+  shell_loop()
 }

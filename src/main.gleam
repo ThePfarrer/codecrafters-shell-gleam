@@ -1,16 +1,20 @@
 import envoy
 import gleam/erlang
+import gleam/erlang/charlist
 import gleam/io
 import gleam/list
 import gleam/string
 import simplifile
 
+@external(erlang, "os", "cmd")
+fn os_cmd(command: charlist.Charlist) -> String
+
 // Custom types for better error handling
 pub type Command {
   Exit
-  Echo(args: List(String))
+  Echo(args: String)
   Type(program: String)
-  External(program: String, args: List(String))
+  Execute(program: String)
 }
 
 pub type ShellError {
@@ -21,17 +25,12 @@ pub type ShellError {
 
 // Parse input into structured commands
 fn parse_command(input: String) -> Result(Command, ShellError) {
-  let parts =
-    input
-    |> string.trim()
-    |> string.split(on: " ")
-
-  case parts {
-    [] -> Error(InputError)
-    ["exit", ..] -> Ok(Exit)
-    ["echo", ..args] -> Ok(Echo(args))
-    ["type", program] -> Ok(Type(program))
-    [program, ..args] -> Ok(External(program, args))
+  case string.trim(input) {
+    "exit " <> _ -> Ok(Exit)
+    "echo " <> args -> Ok(Echo(args))
+    "type " <> program -> Ok(Type(program))
+    command -> Ok(Execute(command))
+    // _ -> Error(InputError)
   }
 }
 
@@ -77,7 +76,7 @@ fn execute_command(
     Exit -> Ok(Nil)
 
     Echo(args) -> {
-      io.println(string.join(args, with: " "))
+      io.println(args)
       Ok(Nil)
     }
 
@@ -103,9 +102,22 @@ fn execute_command(
       }
     }
 
-    External(program, _args) -> {
-      io.println(program <> ": command not found")
-      Ok(Nil)
+    Execute(program) -> {
+      case string.split(program, " ") {
+        [] -> Ok(Nil)
+        [executable, ..] ->
+          case find_executable(executable, path_dirs) {
+            Ok(_) -> {
+              let command = charlist.from_string(program)
+              io.print(os_cmd(command))
+              Ok(Nil)
+            }
+            Error(_) -> {
+              io.println(executable <> ": not found")
+              Ok(Nil)
+            }
+          }
+      }
     }
   }
 }

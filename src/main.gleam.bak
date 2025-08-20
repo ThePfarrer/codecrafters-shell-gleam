@@ -1,0 +1,76 @@
+import envoy
+import gleam/erlang
+import gleam/io
+import gleam/list
+import gleam/string
+import simplifile
+
+fn shell_loop(path_list: List(String)) {
+  io.print("$ ")
+
+  case erlang.get_line("") {
+    Ok(input) -> {
+      let cmd =
+        input
+        |> string.trim()
+        |> string.split(on: " ")
+
+      case cmd {
+        [] -> shell_loop(path_list)
+        ["type", builtin] -> type_builtin(builtin, path_list)
+        // Exit the shell
+        ["exit", ..] -> Nil
+        // Print to the shell
+        ["echo", ..rest] -> {
+          io.println(string.join(rest, with: " "))
+          shell_loop(path_list)
+        }
+        [other, ..] -> {
+          io.println(other <> ": command not found")
+          shell_loop(path_list)
+        }
+      }
+    }
+    Error(_) -> {
+      io.println("Error reading input")
+      shell_loop(path_list)
+    }
+  }
+}
+
+fn type_builtin(s: String, path_list) {
+  get_file_path(path_list, s)
+  // case s {
+  //   "exit" | "echo" | "type" -> io.println(s <> " is a shell builtin")
+  //   _ -> io.println(s <> ": not found")
+  // }
+  shell_loop(path_list)
+}
+
+fn get_file_path(path_list: List(String), file_type: String) {
+  case path_list {
+    [] -> io.println(file_type <> ": not found")
+    [first, ..rest] ->
+      case simplifile.is_file(first <> "/" <> file_type) {
+        Ok(bool) ->
+          case bool {
+            True -> io.println(file_type <> " is " <> first <> "/" <> file_type)
+            False -> get_file_path(rest, file_type)
+          }
+        Error(_) -> io.println("Error")
+      }
+  }
+}
+
+pub fn main() {
+  let paths = case envoy.get("PATH") {
+    Ok(path) ->
+      path
+      |> string.split(":")
+      |> list.sort(string.compare)
+    _ -> []
+  }
+  // list.each(paths, io.println)
+
+  shell_loop(paths)
+}

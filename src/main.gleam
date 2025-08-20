@@ -1,48 +1,167 @@
+import envoy
 import gleam/erlang
 import gleam/io
+import gleam/list
 import gleam/string
+import simplifile
 
-pub fn main() {
-  shell_loop()
+// Custom types for better error handling
+pub type Command {
+  Exit
+  Echo(args: List(String))
+  Type(program: String)
+  External(program: String, args: List(String))
 }
 
-fn shell_loop() {
+pub type ShellError {
+  CommandNotFound(String)
+  InputError
+  FileSystemError
+}
+
+// Parse input into structured commands
+fn parse_command(input: String) -> Result(Command, ShellError) {
+  let parts =
+    input
+    |> string.trim()
+    |> string.split(on: " ")
+
+  case parts {
+    [] -> Error(InputError)
+    ["exit", ..] -> Ok(Exit)
+    ["echo", ..args] -> Ok(Echo(args))
+    ["type", program] -> Ok(Type(program))
+    [program, ..args] -> Ok(External(program, args))
+  }
+}
+
+// Check if command is a builtin
+fn is_builtin(program: String) -> Bool {
+  case program {
+    "exit" | "echo" | "type" -> True
+    _ -> False
+  }
+}
+
+// Find executable in PATH
+fn find_executable(
+  program: String,
+  path_dirs: List(String),
+) -> Result(String, ShellError) {
+  find_in_directories(program, path_dirs)
+}
+
+fn find_in_directories(
+  program: String,
+  dirs: List(String),
+) -> Result(String, ShellError) {
+  case dirs {
+    [] -> Error(CommandNotFound(program))
+    [dir, ..rest] -> {
+      let full_path = dir <> "/" <> program
+      case simplifile.is_file(full_path) {
+        Ok(True) -> Ok(full_path)
+        Ok(False) -> find_in_directories(program, rest)
+        Error(_) -> find_in_directories(program, rest)
+      }
+    }
+  }
+}
+
+// Excute commands
+fn execute_command(
+  cmd: Command,
+  path_dirs: List(String),
+) -> Result(Nil, ShellError) {
+  case cmd {
+    Exit -> Ok(Nil)
+
+    Echo(args) -> {
+      io.println(string.join(args, with: " "))
+      Ok(Nil)
+    }
+
+    Type(program) -> {
+      case is_builtin(program) {
+        True -> {
+          io.println(program <> " is a shell builtin")
+          Ok(Nil)
+        }
+        False -> {
+          case find_executable(program, path_dirs) {
+            Ok(path) -> {
+              io.println(program <> " is " <> path)
+              Ok(Nil)
+            }
+            Error(CommandNotFound(_)) -> {
+              io.println(program <> ": not found")
+              Ok(Nil)
+            }
+            Error(err) -> Error(err)
+          }
+        }
+      }
+    }
+
+    External(program, _args) -> {
+      io.println(program <> ": command not found")
+      Ok(Nil)
+    }
+  }
+}
+
+// Main shell loop
+fn shell_loop(path_dirs: List(String)) {
   io.print("$ ")
 
   case erlang.get_line("") {
     Ok(input) -> {
-      let cmd =
-        input
-        |> string.trim()
-        |> string.split(on: " ")
+      case parse_command(input) {
+        Ok(Exit) -> Nil
 
-      case cmd {
-        [] -> shell_loop()
-        ["type", builtin] -> type_builtin(builtin)
-        // Exit the shell
-        ["exit", ..] -> Nil
-        // Print to the shell
-        ["echo", ..rest] -> {
-          io.println(string.join(rest, with: " "))
-          shell_loop()
+        Ok(cmd) -> {
+          case execute_command(cmd, path_dirs) {
+            Ok(_) -> shell_loop(path_dirs)
+            Error(InputError) -> {
+              io.println("Input error")
+              shell_loop(path_dirs)
+            }
+            Error(FileSystemError) -> {
+              io.println("File system error")
+              shell_loop(path_dirs)
+            }
+            Error(CommandNotFound(program)) -> {
+              io.println(program <> ": command not found")
+              shell_loop(path_dirs)
+            }
+          }
         }
-        [other, ..] -> {
-          io.println(other <> ": command not found")
-          shell_loop()
+
+        Error(InputError) -> shell_loop(path_dirs)
+        Error(err) -> {
+          io.println("Error: " <> string.inspect(err))
         }
       }
     }
     Error(_) -> {
       io.println("Error reading input")
-      shell_loop()
+      shell_loop(path_dirs)
     }
   }
 }
 
-fn type_builtin(s: String) {
-  case s {
-    "exit" | "echo" | "type" -> io.println(s <> " is a shell builtin")
-    _ -> io.println(s <> ": not found")
+// Get PATH directories
+fn get_path_directories() -> List(String) {
+  case envoy.get("PATH") {
+    Ok(path) ->
+      path
+      |> string.split(":")
+      |> list.sort(string.compare)
+    Error(_) -> []
   }
-  shell_loop()
+}
+
+pub fn main() {
+  let paths_dirs = get_path_directories()
+  shell_loop(paths_dirs)
 }

@@ -12,6 +12,7 @@ fn os_cmd(command: charlist.Charlist) -> String
 // Custom types for better error handling
 pub type Command {
   Exit
+  Pwd
   Echo(args: String)
   Type(program: String)
   Execute(program: String)
@@ -26,18 +27,18 @@ pub type ShellError {
 // Parse input into structured commands
 fn parse_command(input: String) -> Result(Command, ShellError) {
   case string.trim(input) {
-    "exit " <> _ -> Ok(Exit)
+    "exit" <> _ -> Ok(Exit)
+    "pwd" -> Ok(Pwd)
     "echo " <> args -> Ok(Echo(args))
     "type " <> program -> Ok(Type(program))
     command -> Ok(Execute(command))
-    // _ -> Error(InputError)
   }
 }
 
 // Check if command is a builtin
 fn is_builtin(program: String) -> Bool {
   case program {
-    "exit" | "echo" | "type" -> True
+    "exit" | "echo" | "type" | "pwd" -> True
     _ -> False
   }
 }
@@ -74,6 +75,12 @@ fn execute_command(
 ) -> Result(Nil, ShellError) {
   case cmd {
     Exit -> Ok(Nil)
+
+    Pwd -> {
+      let command = charlist.from_string("pwd")
+      io.print(os_cmd(command))
+      Ok(Nil)
+    }
 
     Echo(args) -> {
       io.println(args)

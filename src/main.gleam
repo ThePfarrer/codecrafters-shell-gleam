@@ -3,6 +3,8 @@ import gleam/erlang
 import gleam/erlang/charlist
 import gleam/io
 import gleam/list
+import gleam/result
+import gleam/set
 import gleam/string
 import simplifile
 
@@ -18,14 +20,8 @@ pub type Command {
   Execute(program: String)
 }
 
-pub type ShellError {
-  CommandNotFound(String)
-  InputError
-  FileSystemError
-}
-
 // Parse input into structured commands
-fn parse_command(input: String) -> Result(Command, ShellError) {
+fn parse_command(input: String) -> Result(Command, Nil) {
   case string.trim(input) {
     "exit" <> _ -> Ok(Exit)
     "pwd" -> Ok(Pwd)
@@ -47,63 +43,67 @@ fn is_builtin(program: String) -> Bool {
 fn find_executable(
   program: String,
   path_dirs: List(String),
-) -> Result(String, ShellError) {
+) -> Result(String, Nil) {
   find_in_directories(program, path_dirs)
 }
 
 fn find_in_directories(
   program: String,
   dirs: List(String),
-) -> Result(String, ShellError) {
-  case dirs {
-    [] -> Error(CommandNotFound(program))
-    [dir, ..rest] -> {
-      let full_path = dir <> "/" <> program
-      case simplifile.is_file(full_path) {
-        Ok(True) -> Ok(full_path)
-        Ok(False) -> find_in_directories(program, rest)
-        Error(_) -> find_in_directories(program, rest)
+) -> Result(String, Nil) {
+  use dir <- list.find_map(dirs)
+  case simplifile.read_directory(dir) {
+    Ok(contents) ->
+      case list.contains(contents, program) {
+        False -> Error(Nil)
+        True -> {
+          let full_path = dir <> "/" <> program
+          case file_has_executable_permissions(full_path) {
+            True -> Ok(full_path)
+            False -> Error(Nil)
+          }
+        }
       }
-    }
+    Error(_) -> Error(Nil)
+  }
+}
+
+fn file_has_executable_permissions(path: String) -> Bool {
+  case
+    path |> simplifile.file_info |> result.map(simplifile.file_info_permissions)
+  {
+    Ok(permissions) -> set.contains(permissions.user, simplifile.Execute)
+    Error(_) -> False
   }
 }
 
 // Excute commands
-fn execute_command(
-  cmd: Command,
-  path_dirs: List(String),
-) -> Result(Nil, ShellError) {
+fn execute_command(cmd: Command, path_dirs: List(String)) -> Nil {
   case cmd {
-    Exit -> Ok(Nil)
+    Exit -> Nil
 
     Pwd -> {
       let command = charlist.from_string("pwd")
       io.print(os_cmd(command))
-      Ok(Nil)
     }
 
     Echo(args) -> {
       io.println(args)
-      Ok(Nil)
     }
 
     Type(program) -> {
       case is_builtin(program) {
         True -> {
           io.println(program <> " is a shell builtin")
-          Ok(Nil)
         }
         False -> {
           case find_executable(program, path_dirs) {
             Ok(path) -> {
               io.println(program <> " is " <> path)
-              Ok(Nil)
             }
-            Error(CommandNotFound(_)) -> {
+            Error(_) -> {
               io.println(program <> ": not found")
-              Ok(Nil)
             }
-            Error(err) -> Error(err)
           }
         }
       }
@@ -111,17 +111,15 @@ fn execute_command(
 
     Execute(program) -> {
       case string.split(program, " ") {
-        [] -> Ok(Nil)
+        [] -> Nil
         [executable, ..] ->
           case find_executable(executable, path_dirs) {
             Ok(_) -> {
               let command = charlist.from_string(program)
               io.print(os_cmd(command))
-              Ok(Nil)
             }
             Error(_) -> {
-              io.println(executable <> ": not found")
-              Ok(Nil)
+              io.println(executable <> ": command not found")
             }
           }
       }
@@ -139,24 +137,10 @@ fn shell_loop(path_dirs: List(String)) {
         Ok(Exit) -> Nil
 
         Ok(cmd) -> {
-          case execute_command(cmd, path_dirs) {
-            Ok(_) -> shell_loop(path_dirs)
-            Error(InputError) -> {
-              io.println("Input error")
-              shell_loop(path_dirs)
-            }
-            Error(FileSystemError) -> {
-              io.println("File system error")
-              shell_loop(path_dirs)
-            }
-            Error(CommandNotFound(program)) -> {
-              io.println(program <> ": command not found")
-              shell_loop(path_dirs)
-            }
-          }
+          execute_command(cmd, path_dirs)
+          shell_loop(path_dirs)
         }
 
-        Error(InputError) -> shell_loop(path_dirs)
         Error(err) -> {
           io.println("Error: " <> string.inspect(err))
         }
